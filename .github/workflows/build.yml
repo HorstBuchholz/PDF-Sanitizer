@@ -1,7 +1,9 @@
-# Baut die Programme nur für fertige Versionen, ausgelöst durch einen Versions-Tag (z. B. v0.1.0).
+# Baut die Programme nur für fertige Versionen, ausgelöst durch einen Branch
+# namens release/VERSION (z. B. release/0.1.0) oder einen Versions-Tag (z. B. v0.1.0).
 name: Programme bauen
 on:
   push:
+    branches: ["release/**"]
     tags: ["v*"]
 permissions:
   contents: read
