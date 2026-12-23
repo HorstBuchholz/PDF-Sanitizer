@@ -1,0 +1,8 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+# Echte Dokumente gehören nicht in dieses öffentliche Repository.
+*.pdf
