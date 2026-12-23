@@ -25,6 +25,8 @@ SmartScreen-Warnung „Weitere Informationen“ und dann „Trotzdem ausführen�
 | Anhänge: Beschreibung, Datum | ja | ja |
 | Anhänge: Dateiname | nein | ja |
 | Bearbeitungsmarken im Seiteninhalt (z. B. `/IceniFontSize`), Kommentare darin | ja | ja |
+| Programmspuren: Schlüssel außerhalb des PDF-Standards (z. B. `/Infix`, `/ICUID`) | ja | nur Text |
+| Gespeicherte Seiten-Vorschaubilder | ja | nein |
 | Private Programmdaten (PieceInfo) | als Block | nur Text und Datum |
 | Signaturangaben, Ebenen-Ersteller, Sprache | ja | nur Text und Datum |
 | Dateikennung (ID) | wird neu erzeugt | nein |
@@ -45,6 +47,13 @@ Schriften und Farbprofilen sowie Kommentare im JPEG-2000-Datenstrom.
 
 - Ist ein ausgewählter Eintrag nicht mit dem neuen Wert vereinbar (z. B. ein Datum), wird keiner
   der ausgewählten geändert.
+
+## Bearbeitungsspuren
+
+„Bearbeitungsspuren auswählen“ markiert alles, was auf eine nachträgliche Bearbeitung oder das
+Programm Infix (Iceni) hinweist. Nicht entfernen lassen sich Spuren, die im Aufbau selbst stecken:
+zusammengefasste Seiteninhalte, die Schreibweise der Zeichenbefehle, verschobene Texte und
+Abweichungen gegenüber einem vorhandenen Original.
 
 ## Ersetzungsliste
 

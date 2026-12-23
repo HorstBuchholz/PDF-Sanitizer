@@ -218,6 +218,9 @@ class MainWindow(QMainWindow):
         self.delete_action = action("Löschen", self.delete_selected, std.Delete)
         self.delete_all_action = action("Alles löschen", self.delete_all)
         self.same_action = action("Alle mit gleichem Wert auswählen", self.select_same_value)
+        self.trace_action = action("Bearbeitungsspuren auswählen", self.select_traces)
+        self.trace_action.setToolTip(
+            "Wählt alles aus, was auf eine Bearbeitung oder das Programm Infix hinweist")
         self.reset_action = action("Änderungen verwerfen", self.reset)
         self.list_action = action("Ersetzungsliste", self.edit_replacements, "Ctrl+L")
         quit_action = action("Beenden", self.close, std.Quit)
@@ -229,7 +232,7 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         bar.addActions([self.replace_action, self.delete_action, self.delete_all_action])
         bar.addSeparator()
-        bar.addAction(self.list_action)
+        bar.addActions([self.trace_action, self.list_action])
         self.addToolBar(bar)
 
         file_menu = self.menuBar().addMenu("Datei")
@@ -238,7 +241,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(quit_action)
         edit_menu = self.menuBar().addMenu("Bearbeiten")
         edit_menu.addActions([self.replace_action, self.delete_action, self.delete_all_action,
-                              self.same_action])
+                              self.same_action, self.trace_action])
         edit_menu.addSeparator()
         edit_menu.addAction(self.list_action)
 
@@ -282,6 +285,7 @@ class MainWindow(QMainWindow):
         self.replace_action.setEnabled(bool(selected) and all(e.can_replace for e in selected))
         self.delete_action.setEnabled(bool(selected) and all(e.can_delete for e in selected))
         self.same_action.setEnabled(len(selected) == 1)
+        self.trace_action.setEnabled(bool(self._trace_ids()))
         self.delete_all_action.setEnabled(
             self.doc is not None and any(e.can_delete for e in self.doc.entries()))
         if self.doc:
@@ -432,8 +436,18 @@ class MainWindow(QMainWindow):
         selected = self.selected_entries()
         if len(selected) != 1:
             return
+        self._select({e.id for e in self.doc.entries() if e.value == selected[0].value})
+
+    def _trace_ids(self) -> set[str]:
+        entries = self.doc.entries() if self.doc else []
+        return {e.id for e in entries if e.is_trace and e.can_delete}
+
+    def select_traces(self) -> None:
+        self.table.clearSelection()
+        self._select(self._trace_ids())
+
+    def _select(self, ids: set[str]) -> None:
         self.filter.clear()
-        ids = {e.id for e in self.doc.entries() if e.value == selected[0].value}
         selection = self.table.selectionModel()
         flags = selection.SelectionFlag.Select | selection.SelectionFlag.Rows
         for row in range(self.model.rowCount()):

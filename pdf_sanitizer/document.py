@@ -18,6 +18,7 @@ from .content import (
 )
 from .fields import Field, describe_bytes
 from .images import ImageError, Jpeg2000Metadata, JpegMetadata
+from .traces import foreign_keys, foreign_resource_keys, key_label, mentions_infix
 from .xmp import XmpError, XmpPacket
 
 _INFO_LABELS = {
@@ -33,6 +34,10 @@ _ANNOTATION_LABELS = {
     "/T": "Verfasser", "/Subj": "Betreff", "/CreationDate": "Erstellt am",
     "/M": "Geändert am", "/NM": "Kennung",
 }
+# Angaben, die eine spätere Bearbeitung belegen, unabhängig vom Programm
+_EDIT_HINT = re.compile(r"^(Info:/ModDate|.*:/LastModified|.*:XMP/(xmp:(ModifyDate|MetadataDate)"
+                        r"|xmpMM:(InstanceID|History).*))$")
+
 _PDF_DATE = re.compile(
     r"^D:(\d{4})(\d\d)?(\d\d)?(\d\d)?(\d\d)?(\d\d)?(?:(Z)(?:00)?'?(?:00)?'?|([+-]\d\d)'?(\d\d)?'?)?$")
 
@@ -86,6 +91,16 @@ class Entry:
     _delete: Callable[[], None] | None = field(repr=False, default=None)
     _replace: Callable[[str], None] | None = field(repr=False, default=None)
     _flush: Callable[[], None] | None = field(repr=False, default=None)
+
+    @property
+    def is_trace(self) -> bool:
+        """Ob der Eintrag auf eine nachträgliche Bearbeitung oder auf Infix hinweist."""
+        if self.id == "Trailer:/ID":
+            first, _, second = self.value.partition(" / ")
+            return first != second  # der zweite Teil ändert sich bei jeder Bearbeitung
+        return (self.source in ("Programmspur", "Vorschaubild")
+                or bool(_EDIT_HINT.match(self.id))
+                or mentions_infix(f"{self.name} {self.value}"))
 
 
 @dataclass
@@ -238,6 +253,7 @@ class PdfDocument:
         yield from self._xmp_entries(root, "Root", "Dokument")
         for obj, path, location in self._walk():
             yield from self._object_entries(obj, path, location)
+        yield from self._trace_entries()
         yield from self._attachment_list_entries()
         yield from self._content_entries()
 
@@ -313,7 +329,7 @@ class PdfDocument:
         elif is_name:
             shown = str(value)[1:]
         elif isinstance(value, (Dictionary, Array, Stream)):
-            shown = "(strukturierte Daten)"
+            shown = self._summary(value)
         else:
             shown = str(value)
 
@@ -419,6 +435,99 @@ class PdfDocument:
                                       f"Daten von {app[1:]}")
             entry._flush = drop_if_empty
             yield entry
+            yield from self._nested_entries(pieces[app], f"{path}/PieceInfo{app}", "Programmdaten",
+                                            location, app[1:], skip="/LastModified")
+
+    # --- Programmspuren ---------------------------------------------------
+
+    @staticmethod
+    def _summary(value) -> str:
+        if isinstance(value, Array):
+            text = value.unparse().decode("latin-1")
+            return text if len(text) <= 60 else f"(Liste mit {len(value)} Werten)"
+        if isinstance(value, Stream):
+            return "(Datenstrom)"
+        keys = [k[1:] for k in sorted(value.keys())]
+        return f"(enthält {', '.join(keys[:8])}{', …' if len(keys) > 8 else ''})" if keys else "(leer)"
+
+    def _nested_entries(self, value, path: str, source: str, location: str, label: str,
+                        skip: str = "", depth: int = 0) -> Iterator[Entry]:
+        """Texte in verschachtelten Programmdaten, etwa der Name in einem Änderungsprotokoll."""
+        if depth > 8:
+            return
+        if isinstance(value, Array):
+            for i, item in enumerate(value, 1):
+                yield from self._nested_entries(item, f"{path}/{i}", source, location,
+                                                f"{label}[{i}]", skip, depth + 1)
+        elif isinstance(value, Dictionary):
+            for key in sorted(value.keys()):
+                if isinstance(value[key], String) and key != skip:
+                    yield self._value_entry(value, key, path, source, location,
+                                            f"{label}/{key[1:]}")
+                elif key != "/Parent":
+                    yield from self._nested_entries(value[key], path + key, source, location,
+                                                    f"{label}/{key[1:]}", skip, depth + 1)
+
+    def _trace_entries(self) -> Iterator[Entry]:
+        groups: dict[str, list[tuple[object, str]]] = {}
+        thumbs: list[tuple[object, str]] = []
+        seen_resources: set = set()
+        for obj, path, location in self._walk():
+            for key in foreign_keys(obj):
+                groups.setdefault(key, []).append((obj, location))
+            if obj.get("/Type") == Name.Page and "/Thumb" in obj:
+                thumbs.append((obj, location))
+            resources = obj.get("/Resources")
+            if isinstance(resources, Dictionary):
+                mark = resources.objgen if resources.is_indirect else path
+                if mark not in seen_resources:
+                    seen_resources.add(mark)
+                    for key in foreign_resource_keys(resources):
+                        groups.setdefault(key, []).append((resources, location))
+
+        for key, found in sorted(groups.items()):
+            label = key_label(key)
+            yield self._group_entry(key, found, "Programmspur", label)
+            if len(found) == 1:
+                obj, location = found[0]
+                yield from self._nested_entries(
+                    obj[key], f"Spur:{key}", "Programmspur", location, label)
+        if thumbs:
+            yield self._group_entry("/Thumb", thumbs, "Vorschaubild", "Gespeichertes Seitenbild")
+
+    def _group_entry(self, key: str, found: list[tuple[object, str]], source: str,
+                     label: str) -> Entry:
+        """Derselbe Schlüssel an vielen Stellen bildet einen Eintrag."""
+        values = [obj[key] for obj, _ in found]
+        shown = list(dict.fromkeys(
+            "(verkleinertes Bild)" if key == "/Thumb"
+            else self._summary(v) if isinstance(v, (Dictionary, Array, Stream))
+            else str(v)[1:] if isinstance(v, Name) else str(v) for v in values))
+        is_name = all(isinstance(v, Name) for v in values)
+
+        def delete() -> None:
+            for obj, _ in found:
+                if key in obj:
+                    del obj[key]
+
+        def replace(new: str) -> None:
+            for obj, _ in found:
+                obj[key] = Name("/" + new) if is_name else String(new)
+
+        replaceable = is_name or all(isinstance(v, String) for v in values)
+        return self._make(
+            f"Spur:{key}", source, self._places([loc for _, loc in found]), label,
+            ", ".join(shown[:3]) + (", …" if len(shown) > 3 else ""),
+            delete, replace if replaceable else None, kind="required" if is_name else "text")
+
+    @staticmethod
+    def _places(locations: list[str]) -> str:
+        places = list(dict.fromkeys(locations))
+        if "Dokument" in places:
+            location = "Dokument"
+        else:
+            location = places[0] if len(places) == 1 else f"{len(places)} Seiten"
+        return f"{location}, {len(locations)}×" if len(locations) > 1 else location
 
     # --- Anhänge ----------------------------------------------------------
 
@@ -598,12 +707,10 @@ class PdfDocument:
 
         for group, found in sorted(groups.items()):
             tag, text = group
-            places = list(dict.fromkeys(unit.location for unit in found))
-            location = places[0] if len(places) == 1 else f"{len(places)} Seiten"
             is_comment = tag == COMMENT
             yield self._make(
                 f"Inhalt:{COMMENT if is_comment else ''}{text}", "Seiteninhalt",
-                f"{location}, {len(found)}×" if len(found) > 1 else location,
+                self._places([unit.location for unit in found]),
                 "Kommentar im Seiteninhalt" if is_comment else f"Marke {tag[1:]}", text,
                 lambda group=group: changes.__setitem__(group, None),
                 lambda new, group=group: changes.__setitem__(group, new),

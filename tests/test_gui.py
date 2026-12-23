@@ -146,3 +146,10 @@ def test_list_can_be_edited(window):
     assert values[0] == "Geändert" and values[-1] == "Von Hand"
     assert removed not in stored.items
     assert stored.collect is False
+
+
+def test_select_traces(window):
+    window.trace_action.trigger()
+    selected = window.selected_entries()
+    assert selected and all(e.is_trace and e.can_delete for e in selected)
+    assert window.delete_action.isEnabled()
