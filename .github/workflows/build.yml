@@ -31,11 +31,18 @@ jobs:
           python-version: "3.13"
       - run: pip install -e ".[dev,build]"
       - run: pytest -q
+        timeout-minutes: 5
         env:
           QT_QPA_PLATFORM: offscreen
-      - run: pyinstaller --noconfirm packaging/pdf_sanitizer.spec
+      - name: Programm bauen
+        run: pyinstaller --noconfirm packaging/pdf_sanitizer.spec
+      - name: Schlanke Fassung bauen
+        run: pyinstaller --noconfirm packaging/pdf_sanitizer.spec
+        env:
+          OBERFLAECHE: tk
       - name: Größe aufschlüsseln
-        run: python packaging/size_report.py dist/PDF-Sanitizer.${{ runner.os == 'Windows' && 'exe' || 'app' }}
+        shell: bash
+        run: for p in dist/*.exe dist/*.app; do if [ -e "$p" ]; then echo "$p"; python packaging/size_report.py "$p"; fi; done
         env:
           PYTHONUTF8: "1"
       - name: Startprobe (Windows)
@@ -43,21 +50,28 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         run: |
-          $p = Start-Process dist/PDF-Sanitizer.exe -ArgumentList '--selbsttest' -Wait -PassThru
-          exit $p.ExitCode
-      - name: Startprobe (Mac)
+          foreach ($name in 'PDF-Sanitizer', 'PDF-Sanitizer-Schlank') {
+            $p = Start-Process "dist/$name.exe" -ArgumentList '--selbsttest' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$name ist fehlgeschlagen" }
+          }
+      - name: Startprobe und Packen (Mac)
         if: runner.os == 'macOS'
-        timeout-minutes: 3
-        run: dist/PDF-Sanitizer.app/Contents/MacOS/PDF-Sanitizer --selbsttest
-      - name: Mac-App packen
-        if: runner.os == 'macOS'
+        timeout-minutes: 5
         run: |
-          codesign --verify --deep --strict dist/PDF-Sanitizer.app
-          mkdir paket
-          ditto -c -k --keepParent dist/PDF-Sanitizer.app paket/PDF-Sanitizer-${{ matrix.name }}.zip
+          for name in PDF-Sanitizer PDF-Sanitizer-Schlank; do
+            "dist/$name.app/Contents/MacOS/$name" --selbsttest
+            codesign --verify --deep --strict "dist/$name.app"
+            ditto -c -k --keepParent "dist/$name.app" "dist/$name-${{ matrix.name }}.zip"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: PDF-Sanitizer-${{ matrix.name }}
-          path: ${{ runner.os == 'Windows' && 'dist/PDF-Sanitizer.exe' || 'paket/*.zip' }}
+          path: dist/PDF-Sanitizer${{ runner.os == 'Windows' && '.exe' || format('-{0}.zip', matrix.name) }}
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PDF-Sanitizer-Schlank-${{ matrix.name }}
+          path: dist/PDF-Sanitizer-Schlank${{ runner.os == 'Windows' && '.exe' || format('-{0}.zip', matrix.name) }}
           if-no-files-found: error
           retention-days: 14

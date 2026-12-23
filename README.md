@@ -8,6 +8,9 @@ Ein Branch namens `release/VERSION` baut unter „Actions“ Programme für Wind
 Apple-Chip und Intel (macOS 15 oder neuer). Der Download steht dort 14 Tage bereit und benötigt
 eine GitHub-Anmeldung.
 
+Zum Vergleich entsteht jeweils eine schlanke Fassung („Schlank“) mit einfacherem Fenster. Sie kann
+dasselbe, nimmt aber keine Dateien per Ziehen und Ablegen ins Fenster an.
+
 Die Programme sind nicht signiert. Auf dem Mac beim ersten Start unter Systemeinstellungen >
 Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken. Unter Windows bei einer
 SmartScreen-Warnung „Weitere Informationen“ und dann „Trotzdem ausführen“ wählen.

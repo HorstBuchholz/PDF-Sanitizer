@@ -17,7 +17,7 @@ def run(window) -> int:
             pdf.trailer.Info = pdf.make_indirect(pikepdf.Dictionary(Author="Probe"))
             pdf.save(source)
         window.replacements.collect = False
-        if not window._load(source) or window.model.rowCount() == 0:
+        if not window._load(source) or not window.doc.entries():
             return 1
         window.doc.delete_all()
         window.doc.save(target)

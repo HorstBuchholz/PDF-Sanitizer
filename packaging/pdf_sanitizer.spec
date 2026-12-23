@@ -1,4 +1,6 @@
 # PyInstaller-Bauplan. Aufruf im Hauptordner: pyinstaller packaging/pdf_sanitizer.spec
+# Mit der Umgebungsvariable OBERFLAECHE=tk entsteht die schlanke Fassung.
+import os
 import re
 import sys
 from pathlib import Path
@@ -6,20 +8,40 @@ from pathlib import Path
 root = Path(SPECPATH).parent
 version = re.search(
     r'^__version__ = "(.+)"', (root / "pdf_sanitizer/__init__.py").read_text("utf-8"), re.M)[1]
+use_tk = os.environ.get("OBERFLAECHE") == "tk"
+name = "PDF-Sanitizer-Schlank" if use_tk else "PDF-Sanitizer"
 
-a = Analysis(
-    ["start.py"],
-    pathex=[str(root)],
-    excludes=["tkinter", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork"],
-)
+# Die App braucht weder Netzwerk noch weitere Bildformate.
+excludes = [
+    "ssl", "_ssl", "_hashlib", "lxml.objectify", "lxml.html", "lxml.isoschematron",
+    "PIL._avif", "PIL.AvifImagePlugin", "PIL._webp", "PIL.WebPImagePlugin",
+    "PIL._imagingft", "PIL._imagingtk", "PIL.ImageTk", "PIL.ImageQt",
+    "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork",
+]
+excludes += ["PySide6", "shiboken6"] if use_tk else ["tkinter", "_tkinter"]
+unused = re.compile(
+    r"lib(ssl|crypto)|avif|libwebp|libsharpyuv"
+    r"|PySide6/.*(opengl32sw|qdirect2d|translations/|imageformats/|/tls/|networkinformation"
+    r"|Qt6?(Network|Svg|Pdf|VirtualKeyboard|Qml|Quick))"
+    r"|_?tcl_?data/(tzdata|msgs|encoding/(?!utf|cp1252|iso8859-1\.|ascii|symbol|macRoman\.))"
+    r"|tcl[89][^/]*/(tzdata|msgs)|_?tk_?data/(images|demos)|tk[89][^/]*/(images|demos)")
+
+
+def needed(entry):
+    return not unused.search(entry[0].replace("\\", "/"))
+
+
+a = Analysis(["start_tk.py" if use_tk else "start.py"], pathex=[str(root)], excludes=excludes)
+a.binaries = [e for e in a.binaries if needed(e)]
+a.datas = [e for e in a.datas if needed(e)]
 pyz = PYZ(a.pure)
 
 if sys.platform == "darwin":
-    exe = EXE(pyz, a.scripts, exclude_binaries=True, name="PDF-Sanitizer", console=False)
+    exe = EXE(pyz, a.scripts, exclude_binaries=True, name=name, console=False)
     app = BUNDLE(
-        COLLECT(exe, a.binaries, a.datas, name="PDF-Sanitizer"),
-        name="PDF-Sanitizer.app",
-        bundle_identifier="de.pdf-sanitizer.app",
+        COLLECT(exe, a.binaries, a.datas, name=name),
+        name=f"{name}.app",
+        bundle_identifier="de.pdf-sanitizer.schlank" if use_tk else "de.pdf-sanitizer.app",
         version=version,
         info_plist={
             "CFBundleDevelopmentRegion": "de",
@@ -32,4 +54,4 @@ if sys.platform == "darwin":
         },
     )
 else:
-    exe = EXE(pyz, a.scripts, a.binaries, a.datas, name="PDF-Sanitizer", console=False)
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, name=name, console=False)
