@@ -1,82 +1,73 @@
-# Baut die Programme nur für fertige Versionen, ausgelöst durch einen Branch
-# namens release/VERSION (z. B. release/0.1.0) oder einen Versions-Tag (z. B. v0.1.0).
+# Baut die Apple-Chip-Fassung auf einem Intel-Mac, weil GitHub oft keinen freien Apple-Chip-Rechner hat.
+# Die Startprobe entfällt dabei: Ein Intel-Mac kann Programme für Apple-Chips nicht ausführen.
 name: Programme bauen
 on:
   push:
     branches: ["release/**"]
-    tags: ["v*"]
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-env:
-  # Für Intel-Macs gibt es fertige Pakete nur bis pikepdf 10.13; pip nimmt dort die ältere Version.
-  PIP_ONLY_BINARY: pikepdf,lxml,pillow
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-26, name: Mac-Apple-Silicon }
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install -e ".[dev,build]"
+      - name: Pakete für beide Prozessorarten zusammenführen
+        run: |
+          lipo -archs "$(python -c 'import sys; print(sys._base_executable)')"
+          pip install -q delocate
+          arm="--platform macosx_15_0_arm64 --platform macosx_14_0_arm64 --platform macosx_11_0_arm64"
+          intel="--platform macosx_15_0_x86_64 --platform macosx_10_13_x86_64"
+          get="pip download -q --no-deps --only-binary :all: --python-version 3.13"
+          for package in pikepdf==10.13.0.post1 pillow==13.0.0; do
+            $get $arm -d wheels/arm "$package"
+            $get $intel -d wheels/intel "$package"
+          done
+          $get --platform macosx_10_13_universal2 -d wheels/both lxml==6.2.1
+          for name in pikepdf pillow; do
+            delocate-merge wheels/arm/$name-*.whl wheels/intel/$name-*.whl -w wheels/both
+          done
+          ls wheels/both
+          pip install wheels/both/*.whl
+          pip install -e ".[dev,build]"
       - run: pytest -q -rs
         timeout-minutes: 5
         env:
           QT_QPA_PLATFORM: offscreen
-      - name: Programm bauen
-        run: pyinstaller --noconfirm packaging/pdf_sanitizer.spec
-      - name: Schlanke Fassung bauen
-        run: pyinstaller --noconfirm packaging/pdf_sanitizer.spec
+      - name: Beide Fassungen bauen
         env:
-          OBERFLAECHE: tk
-      - name: Größe aufschlüsseln
-        shell: bash
-        run: for p in dist/*.exe dist/*.app; do if [ -e "$p" ]; then echo "$p"; python packaging/size_report.py "$p"; fi; done
-        env:
-          PYTHONUTF8: "1"
-      - name: Startprobe (Windows)
-        if: runner.os == 'Windows'
-        timeout-minutes: 3
-        shell: pwsh
+          ZIEL_ARCH: arm64
         run: |
-          foreach ($name in 'PDF-Sanitizer', 'PDF-Sanitizer-Schlank') {
-            $p = Start-Process "dist/$name.exe" -ArgumentList '--selbsttest' -Wait -PassThru
-            if ($p.ExitCode -ne 0) { throw "$name ist fehlgeschlagen" }
-          }
-      - name: Startprobe und Packen (Mac)
-        if: runner.os == 'macOS'
-        timeout-minutes: 5
+          pyinstaller --noconfirm packaging/pdf_sanitizer.spec
+          OBERFLAECHE=tk pyinstaller --noconfirm packaging/pdf_sanitizer.spec
+      - name: Prüfen und packen
         run: |
           for name in PDF-Sanitizer PDF-Sanitizer-Schlank; do
-            "dist/$name.app/Contents/MacOS/$name" --selbsttest
-            codesign --verify --deep --strict "dist/$name.app"
-            ditto -c -k --keepParent "dist/$name.app" "dist/$name-${{ matrix.name }}.zip"
-          done
-      - name: Mindestversion von macOS anzeigen
-        if: runner.os == 'macOS'
-        run: |
-          for app in dist/*.app; do
-            echo "$app"
-            find "$app" -type f | while read -r f; do otool -l "$f" 2>/dev/null | awk '/minos|^ *version [0-9.]+$/{print $2}'; done | sort -V | uniq -c
+            app="dist/$name.app"
+            codesign --verify --deep --strict "$app"
+            find "$app" -type f | while read -r f; do
+              if archs=$(lipo -archs "$f" 2>/dev/null); then
+                echo "$archs $(otool -l "$f" | awk '/minos/{print $2; exit}')"
+              fi
+            done | sort | uniq -c | tee archs.txt
+            if grep -q x86_64 archs.txt; then echo "Intel-Teile in $name"; exit 1; fi
+            ditto -c -k --keepParent "$app" "dist/$name-Mac-Apple-Silicon.zip"
           done
       - uses: actions/upload-artifact@v7
         with:
-          name: PDF-Sanitizer-${{ matrix.name }}
-          path: dist/PDF-Sanitizer${{ runner.os == 'Windows' && '.exe' || format('-{0}.zip', matrix.name) }}
+          name: PDF-Sanitizer-Mac-Apple-Silicon
+          path: dist/PDF-Sanitizer-Mac-Apple-Silicon.zip
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
-          name: PDF-Sanitizer-Schlank-${{ matrix.name }}
-          path: dist/PDF-Sanitizer-Schlank${{ runner.os == 'Windows' && '.exe' || format('-{0}.zip', matrix.name) }}
+          name: PDF-Sanitizer-Schlank-Mac-Apple-Silicon
+          path: dist/PDF-Sanitizer-Schlank-Mac-Apple-Silicon.zip
           if-no-files-found: error
           retention-days: 14

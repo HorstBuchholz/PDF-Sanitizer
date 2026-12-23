@@ -1,5 +1,6 @@
 # PyInstaller-Bauplan. Aufruf im Hauptordner: pyinstaller packaging/pdf_sanitizer.spec
 # Mit der Umgebungsvariable OBERFLAECHE=tk entsteht die schlanke Fassung.
+# ZIEL_ARCH=arm64 baut auf einem Intel-Mac für Apple-Chips (alle Pakete müssen dafür universal2 sein).
 import os
 import re
 import sys
@@ -40,7 +41,8 @@ a.datas = [e for e in a.datas if needed(e)]
 pyz = PYZ(a.pure)
 
 if sys.platform == "darwin":
-    exe = EXE(pyz, a.scripts, exclude_binaries=True, name=name, console=False)
+    exe = EXE(pyz, a.scripts, exclude_binaries=True, name=name, console=False,
+              target_arch=os.environ.get("ZIEL_ARCH"))
     app = BUNDLE(
         COLLECT(exe, a.binaries, a.datas, name=name),
         name=f"{name}.app",
