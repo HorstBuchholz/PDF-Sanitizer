@@ -28,7 +28,10 @@ unused = re.compile(
 
 
 def needed(entry):
-    return not unused.search(entry[0].replace("\\", "/"))
+    target, source, kind = entry
+    # Verknüpfungen auf entfernte Dateien müssen mit weg, sonst ist die Mac-Signatur ungültig.
+    paths = [target, source] if kind == "SYMLINK" else [target]
+    return not any(unused.search(p.replace("\\", "/")) for p in paths)
 
 
 a = Analysis(["start_tk.py" if use_tk else "start.py"], pathex=[str(root)], excludes=excludes)

@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev,build]"
-      - run: pytest -q
+      - run: pytest -q -rs
         timeout-minutes: 5
         env:
           QT_QPA_PLATFORM: offscreen
