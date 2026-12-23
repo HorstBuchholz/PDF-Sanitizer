@@ -7,6 +7,12 @@ on:
     tags: ["v*"]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # Für Intel-Macs gibt es fertige Pakete nur bis pikepdf 10.13; pip nimmt dort die ältere Version.
+  PIP_ONLY_BINARY: pikepdf,lxml,pillow
 jobs:
   build:
     strategy:

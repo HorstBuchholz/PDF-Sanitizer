@@ -2,8 +2,15 @@
 
 Zeigt alle Metadaten einer PDF-Datei an und löscht oder ersetzt jeden Eintrag einzeln.
 
-**Stand:** Kern, Fenster-Oberfläche und Ersetzungsliste sind fertig. Windows- und Mac-Version
-folgen.
+## Fertige Programme
+
+Ein Branch namens `release/VERSION` baut unter „Actions“ Programme für Windows sowie für Macs mit
+Apple-Chip und Intel (macOS 15 oder neuer). Der Download steht dort 14 Tage bereit und benötigt
+eine GitHub-Anmeldung.
+
+Die Programme sind nicht signiert. Auf dem Mac beim ersten Start unter Systemeinstellungen >
+Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken. Unter Windows bei einer
+SmartScreen-Warnung „Weitere Informationen“ und dann „Trotzdem ausführen“ wählen.
 
 ## Was erfasst wird
 

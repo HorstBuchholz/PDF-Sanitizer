@@ -232,7 +232,7 @@ class PdfDocument:
                 else:
                     yield obj, path, location
                     # /Parent führt aus der Seite heraus zurück in das ganze Dokument.
-                    children = [(k, obj[k]) for k in list(obj.keys()) if k != "/Parent"]
+                    children = [(k, obj[k]) for k in sorted(obj.keys()) if k != "/Parent"]
                 for key, child in reversed(children):
                     if not isinstance(child, (Array, Dictionary, Stream)):
                         continue
@@ -323,7 +323,9 @@ class PdfDocument:
             if "/Info" in trailer and not list(trailer.Info.keys()):
                 del trailer["/Info"]
 
-        for key in list(info.keys()):
+        # pikepdf liefert Schlüssel ohne feste Reihenfolge.
+        known = [k for k in _INFO_LABELS if k in info]
+        for key in [*known, *sorted(set(info.keys()) - set(known))]:
             entry = self._value_entry(info, key, "Info", "Dokumentinfo", "Dokument",
                                       _INFO_LABELS.get(key, key[1:]))
             entry._flush = drop_if_empty
@@ -388,7 +390,7 @@ class PdfDocument:
             if "/PieceInfo" in owner and not list(owner.PieceInfo.keys()):
                 del owner["/PieceInfo"]
 
-        for app in list(pieces.keys()):
+        for app in sorted(pieces.keys()):
             entry = self._value_entry(pieces, app, f"{path}/PieceInfo", "Programmdaten", location,
                                       f"Daten von {app[1:]}")
             entry._flush = drop_if_empty
@@ -414,7 +416,7 @@ class PdfDocument:
         if not isinstance(files, Dictionary):
             return
         seen = set()
-        for key in list(files.keys()):
+        for key in sorted(files.keys()):
             stream = files[key]
             if not isinstance(stream, Stream) or stream.objgen in seen:
                 continue

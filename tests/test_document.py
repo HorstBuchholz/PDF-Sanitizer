@@ -45,6 +45,12 @@ def test_finds_every_source(sample):
     assert "Feldname" not in found  # Formularfelder sind Inhalt
 
 
+def test_order_is_stable(sample):
+    with PdfDocument(sample) as doc:
+        assert [e.name for e in doc.entries()][:6] == [
+            "Titel", "Autor", "PDF erzeugt mit", "Erstellt am", "Überfüllung", "Firma"]
+
+
 def test_delete_all_leaves_nothing_behind(sample):
     target = edit(sample, PdfDocument.delete_all)
     content = all_bytes(target)

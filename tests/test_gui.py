@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, 
 import pikepdf  # noqa: E402
 
 from pdf_sanitizer import PdfDocument, gui  # noqa: E402
-from pdf_sanitizer.replacements import ReplacementList  # noqa: E402
+from pdf_sanitizer.replacements import Item, ReplacementList  # noqa: E402
 
 
 @pytest.fixture
@@ -133,7 +133,7 @@ def test_list_can_be_edited(window):
     dialog = gui.ReplacementListDialog(window.replacements, window)
     dialog.table.item(0, 1).setText("Geändert")
     dialog.table.selectRow(1)
-    removed = dialog.table.item(1, 1).text()
+    removed = Item(dialog.table.item(1, 0).text(), dialog.table.item(1, 1).text())
     count = dialog.table.rowCount()
     dialog.remove_selected()
     dialog.add_row()
@@ -143,5 +143,6 @@ def test_list_can_be_edited(window):
     stored = ReplacementList(window.replacements.path)
     values = [i.value for i in stored.items]
     assert len(values) == count
-    assert values[0] == "Geändert" and values[-1] == "Von Hand" and removed not in values
+    assert values[0] == "Geändert" and values[-1] == "Von Hand"
+    assert removed not in stored.items
     assert stored.collect is False
