@@ -19,9 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2025, name: Windows }
-          - { os: macos-15, name: Mac-Apple-Silicon }
-          - { os: macos-15-intel, name: Mac-Intel }
+          - { os: macos-26, name: Mac-Apple-Silicon }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -62,6 +60,13 @@ jobs:
             "dist/$name.app/Contents/MacOS/$name" --selbsttest
             codesign --verify --deep --strict "dist/$name.app"
             ditto -c -k --keepParent "dist/$name.app" "dist/$name-${{ matrix.name }}.zip"
+          done
+      - name: Mindestversion von macOS anzeigen
+        if: runner.os == 'macOS'
+        run: |
+          for app in dist/*.app; do
+            echo "$app"
+            find "$app" -type f | while read -r f; do otool -l "$f" 2>/dev/null | awk '/minos|^ *version [0-9.]+$/{print $2}'; done | sort -V | uniq -c
           done
       - uses: actions/upload-artifact@v7
         with:
