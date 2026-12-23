@@ -12,6 +12,7 @@ dependencies = ["pikepdf>=10,<11", "lxml>=5", "pillow>=11", "PySide6-Essentials>
 
 [project.optional-dependencies]
 dev = ["pytest"]
+build = ["pyinstaller>=6.12"]
 
 [project.scripts]
 pdf-sanitizer = "pdf_sanitizer.__main__:main"

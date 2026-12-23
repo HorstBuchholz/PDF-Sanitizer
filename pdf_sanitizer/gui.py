@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QPushButton, QTableView, QTableWidget, QTableWidgetItem, QToolBar, QVBoxLayout, QWidget,
 )
 
+from . import selftest
 from .document import Entry, PdfDocument
 from .replacements import Item, ReplacementList
 
@@ -484,6 +485,8 @@ def main() -> int:
     window = MainWindow(ReplacementList(Path(folder) / "ersetzungsliste.json"))
     app.file_opened.connect(window.open_file)
     window.show()
+    if sys.argv[1:] == ["--selbsttest"]:
+        return selftest.run(window)
     if len(sys.argv) > 1:
         window.open_file(sys.argv[1])
     return app.exec()

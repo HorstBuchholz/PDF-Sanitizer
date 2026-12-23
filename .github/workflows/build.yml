@@ -1,0 +1,51 @@
+# Baut die Programme nur für fertige Versionen, ausgelöst durch einen Versions-Tag (z. B. v0.1.0).
+name: Programme bauen
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, name: Windows }
+          - { os: macos-15, name: Mac-Apple-Silicon }
+          - { os: macos-15-intel, name: Mac-Intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev,build]"
+      - run: pytest -q
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: pyinstaller --noconfirm packaging/pdf_sanitizer.spec
+      - name: Startprobe (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/PDF-Sanitizer.exe -ArgumentList '--selbsttest' -Wait -PassThru
+          exit $p.ExitCode
+      - name: Startprobe (Mac)
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: dist/PDF-Sanitizer.app/Contents/MacOS/PDF-Sanitizer --selbsttest
+      - name: Mac-App packen
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict dist/PDF-Sanitizer.app
+          mkdir paket
+          ditto -c -k --keepParent dist/PDF-Sanitizer.app paket/PDF-Sanitizer-${{ matrix.name }}.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PDF-Sanitizer-${{ matrix.name }}
+          path: ${{ runner.os == 'Windows' && 'dist/PDF-Sanitizer.exe' || 'paket/*.zip' }}
+          if-no-files-found: error
+          retention-days: 14
