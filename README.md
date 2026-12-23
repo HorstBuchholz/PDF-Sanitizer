@@ -39,6 +39,7 @@ Schriften und Farbprofilen sowie Kommentare im JPEG-2000-Datenstrom.
 
 ## Verhalten
 
+- „PDF schließen“ gibt die Datei frei, ohne die App zu beenden.
 - Das Original wird nie überschrieben, gespeichert wird immer eine neue Datei.
 - Die Datei wird vollständig neu geschrieben, frühere Fassungen bleiben nicht darin zurück.
 - Weder diese App noch die verwendete PDF-Bibliothek trägt sich in die Datei ein.

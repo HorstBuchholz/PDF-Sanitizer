@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, 
 
 import pikepdf  # noqa: E402
 
-from pdf_sanitizer import PdfDocument, gui  # noqa: E402
+from pdf_sanitizer import PdfDocument, __version__, gui  # noqa: E402
 from pdf_sanitizer.replacements import Item, ReplacementList  # noqa: E402
 
 
@@ -153,3 +153,28 @@ def test_select_traces(window):
     selected = window.selected_entries()
     assert selected and all(e.is_trace and e.can_delete for e in selected)
     assert window.delete_action.isEnabled()
+
+
+def test_file_can_be_closed_without_quitting(window, sample, monkeypatch):
+    select(window, "Autor")
+    window.delete_action.trigger()
+    monkeypatch.setattr(window, "_may_discard", lambda: False)
+    window.close_action.trigger()
+    assert window.doc is not None and window.isWindowModified()
+
+    monkeypatch.setattr(window, "_may_discard", lambda: True)
+    window.close_action.trigger()
+    assert window.doc is None and window.model.rowCount() == 0
+    assert window.isVisible() and not window.isWindowModified()
+    for action in (window.close_action, window.save_action, window.delete_all_action,
+                   window.trace_action, window.reset_action):
+        assert not action.isEnabled()
+    sample.rename(sample.with_name("umbenannt.pdf"))  # unter Windows nur ohne offene Datei möglich
+    assert window.open_file(sample.with_name("umbenannt.pdf"))
+
+
+def test_version_is_visible(window, monkeypatch):
+    shown = []
+    monkeypatch.setattr(QMessageBox, "about", lambda *a: shown.append(a[2]))
+    window.show_about()
+    assert f"Version {__version__}" in shown[0]

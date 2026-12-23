@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 root = Path(SPECPATH).parent
-version = re.search(r'^version = "(.+)"', (root / "pyproject.toml").read_text("utf-8"), re.M)[1]
+version = re.search(
+    r'^__version__ = "(.+)"', (root / "pdf_sanitizer/__init__.py").read_text("utf-8"), re.M)[1]
 
 a = Analysis(
     ["start.py"],

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdf-sanitizer"
-version = "0.3.0"
+dynamic = ["version"]
 description = "Metadaten in PDF-Dateien anzeigen, löschen und ersetzen"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,6 +22,9 @@ pdf-sanitizer-gui = "pdf_sanitizer.gui:main"
 
 [tool.setuptools]
 packages = ["pdf_sanitizer"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pdf_sanitizer.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

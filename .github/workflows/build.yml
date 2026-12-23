@@ -34,6 +34,10 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
       - run: pyinstaller --noconfirm packaging/pdf_sanitizer.spec
+      - name: Größe aufschlüsseln
+        run: python packaging/size_report.py dist/PDF-Sanitizer.${{ runner.os == 'Windows' && 'exe' || 'app' }}
+        env:
+          PYTHONUTF8: "1"
       - name: Startprobe (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 3

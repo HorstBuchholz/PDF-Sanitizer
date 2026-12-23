@@ -5,11 +5,13 @@ import sys
 
 import pikepdf
 
+from . import __version__
 from .document import PdfDocument
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pdf-sanitizer", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"PDF-Sanitizer {__version__}")
     parser.add_argument("pdf")
     parser.add_argument("--passwort", default="")
     parser.add_argument("--loeschen", action="append", default=[], metavar="ID")

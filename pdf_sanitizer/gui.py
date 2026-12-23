@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QPushButton, QTableView, QTableWidget, QTableWidgetItem, QToolBar, QVBoxLayout, QWidget,
 )
 
-from . import selftest
+from . import __version__, selftest
 from .document import Entry, PdfDocument
 from .replacements import Item, ReplacementList
 
@@ -201,7 +201,6 @@ class MainWindow(QMainWindow):
 
         self._create_actions()
         self._refresh()
-        self.statusBar().showMessage("PDF öffnen oder in dieses Fenster ziehen.")
 
     def _create_actions(self) -> None:
         def action(text: str, slot, shortcut=None) -> QAction:
@@ -213,6 +212,7 @@ class MainWindow(QMainWindow):
 
         std = QKeySequence.StandardKey
         self.open_action = action("PDF öffnen", self.choose_file, std.Open)
+        self.close_action = action("PDF schließen", self.close_file, std.Close)
         self.save_action = action("Speichern unter", self.save, std.Save)
         self.replace_action = action("Ersetzen", self.replace_selected, "Ctrl+R")
         self.delete_action = action("Löschen", self.delete_selected, std.Delete)
@@ -228,7 +228,7 @@ class MainWindow(QMainWindow):
 
         bar = QToolBar("Aktionen", movable=False)
         bar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
-        bar.addActions([self.open_action, self.save_action])
+        bar.addActions([self.open_action, self.close_action, self.save_action])
         bar.addSeparator()
         bar.addActions([self.replace_action, self.delete_action, self.delete_all_action])
         bar.addSeparator()
@@ -236,7 +236,8 @@ class MainWindow(QMainWindow):
         self.addToolBar(bar)
 
         file_menu = self.menuBar().addMenu("Datei")
-        file_menu.addActions([self.open_action, self.save_action, self.reset_action])
+        file_menu.addActions([self.open_action, self.close_action, self.save_action,
+                              self.reset_action])
         file_menu.addSeparator()
         file_menu.addAction(quit_action)
         edit_menu = self.menuBar().addMenu("Bearbeiten")
@@ -244,6 +245,10 @@ class MainWindow(QMainWindow):
                               self.same_action, self.trace_action])
         edit_menu.addSeparator()
         edit_menu.addAction(self.list_action)
+        about = action(f"Über {APP_NAME}", self.show_about)
+        about.setMenuRole(QAction.MenuRole.AboutRole)
+        self.menuBar().addMenu("Hilfe").addAction(about)
+        self.statusBar().addPermanentWidget(QLabel(f"Version {__version__}"))
 
     # --- Anzeige ----------------------------------------------------------
 
@@ -281,6 +286,7 @@ class MainWindow(QMainWindow):
     def _update_actions(self, *_) -> None:
         selected = self.selected_entries()
         self.save_action.setEnabled(self.doc is not None)
+        self.close_action.setEnabled(self.doc is not None)
         self.reset_action.setEnabled(self.dirty)
         self.replace_action.setEnabled(bool(selected) and all(e.can_replace for e in selected))
         self.delete_action.setEnabled(bool(selected) and all(e.can_delete for e in selected))
@@ -295,6 +301,8 @@ class MainWindow(QMainWindow):
             if selected:
                 text += f", {len(selected)} ausgewählt"
             self.statusBar().showMessage(text)
+        else:
+            self.statusBar().showMessage("PDF öffnen oder in dieses Fenster ziehen.")
 
     def _context_menu(self, pos) -> None:
         if self.selected_entries():
@@ -362,6 +370,19 @@ class MainWindow(QMainWindow):
                 self.replacements.save()
             except OSError as exc:
                 self._error("Die Ersetzungsliste konnte nicht gespeichert werden.", exc)
+
+    def close_file(self) -> None:
+        """Gibt das PDF frei, ohne die App zu beenden."""
+        if self.doc and self._may_discard():
+            self.doc.close()
+            self.doc, self.dirty = None, False
+            self.filter.clear()
+            self._refresh()
+
+    def show_about(self) -> None:
+        QMessageBox.about(self, f"Über {APP_NAME}",
+                          f"{APP_NAME}\nVersion {__version__}\n\n"
+                          "Zeigt, löscht und ersetzt Metadaten in PDF-Dateien.")
 
     def reset(self) -> None:
         if self.doc and self._confirm("Alle Änderungen seit dem Öffnen verwerfen?", "Verwerfen"):
