@@ -8,13 +8,16 @@ version = "0.1.0"
 description = "Metadaten in PDF-Dateien anzeigen, löschen und ersetzen"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["pikepdf>=10,<11", "lxml>=5", "pillow>=11"]
+dependencies = ["pikepdf>=10,<11", "lxml>=5", "pillow>=11", "PySide6-Essentials>=6.8"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
 
 [project.scripts]
 pdf-sanitizer = "pdf_sanitizer.__main__:main"
+
+[project.gui-scripts]
+pdf-sanitizer-gui = "pdf_sanitizer.gui:main"
 
 [tool.setuptools]
 packages = ["pdf_sanitizer"]

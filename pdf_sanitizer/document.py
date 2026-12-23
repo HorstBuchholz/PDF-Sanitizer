@@ -5,7 +5,7 @@ import re
 import shutil
 import tempfile
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +32,9 @@ _ANNOTATION_LABELS = {
 }
 _PDF_DATE = re.compile(
     r"^D:(\d{4})(\d\d)?(\d\d)?(\d\d)?(\d\d)?(\d\d)?(?:(Z)(?:00)?'?(?:00)?'?|([+-]\d\d)'?(\d\d)?'?)?$")
+
+# In XML 1.0 und damit in XMP nicht erlaubt.
+_FORBIDDEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 # qpdf setzt in Zeile 2 eine eigene Bytefolge, an der man das Werkzeug erkennt.
 _QPDF_MARK = b"%\xbf\xf7\xa2\xfe"
@@ -76,6 +79,7 @@ class Entry:
     value: str
     can_delete: bool
     can_replace: bool
+    kind: str = "text"  # "text", "date" (PDF-Datum) oder "required" (darf nicht leer sein)
     _delete: Callable[[], None] | None = field(repr=False, default=None)
     _replace: Callable[[str], None] | None = field(repr=False, default=None)
     _flush: Callable[[], None] | None = field(repr=False, default=None)
@@ -117,28 +121,46 @@ class PdfDocument:
             self._entries = list(self._scan())
         return list(self._entries)
 
-    def delete(self, entry_id: str) -> None:
-        entry = self._entry(entry_id)
-        if entry._delete is None:
-            raise ValueError(f"„{entry.name}“ kann nicht gelöscht, sondern nur ersetzt werden.")
-        self._apply([entry], entry._delete)
-
-    def replace(self, entry_id: str, value: str) -> None:
-        entry = self._entry(entry_id)
-        if entry._replace is None:
-            raise ValueError(f"„{entry.name}“ kann nicht ersetzt, sondern nur gelöscht werden.")
-        if any(ord(c) < 32 and c not in "\t\n\r" for c in value):
-            raise ValueError("Der neue Wert enthält unzulässige Steuerzeichen.")
-        self._apply([entry], lambda: entry._replace(value))
+    def delete(self, *entry_ids: str) -> None:
+        entries = [self._entry(i) for i in entry_ids]
+        for entry in entries:
+            if entry._delete is None:
+                raise ValueError(
+                    f"„{entry.name}“ kann nicht gelöscht, sondern nur ersetzt werden.")
+        self._run_deletes(entries)
 
     def delete_all(self) -> None:
-        targets = [e for e in self.entries() if e._delete is not None]
+        self._run_deletes([e for e in self.entries() if e._delete is not None])
+
+    def replace(self, entry_id: str, value: str) -> None:
+        self.replace_many([entry_id], value)
+
+    def replace_many(self, entry_ids: Iterable[str], value: str) -> None:
+        """Setzt denselben Wert in alle genannten Einträge, oder ändert bei Fehlern keinen."""
+        entries = [self._entry(i) for i in entry_ids]
+        if _FORBIDDEN.search(value):
+            raise ValueError("Der neue Wert enthält unzulässige Steuerzeichen.")
+        for entry in entries:
+            if entry._replace is None:
+                raise ValueError(
+                    f"„{entry.name}“ kann nicht ersetzt, sondern nur gelöscht werden.")
+            if entry.kind == "date":
+                to_pdf_date(value)
+            elif entry.kind == "required" and not value.strip():
+                raise ValueError(f"„{entry.name}“ darf nicht leer sein.")
 
         def run() -> None:
-            for entry in targets:
+            for entry in entries:
+                entry._replace(value)
+
+        self._apply(entries, run)
+
+    def _run_deletes(self, entries: list[Entry]) -> None:
+        def run() -> None:
+            for entry in entries:
                 entry._delete()
 
-        self._apply(targets, run)
+        self._apply(entries, run)
 
     def _entry(self, entry_id: str) -> Entry:
         for entry in self.entries():
@@ -277,20 +299,19 @@ class PdfDocument:
 
         def replace(new: str) -> None:
             if is_name:
-                if not new:
-                    raise ValueError("Dieser Eintrag darf nicht leer sein.")
                 obj[key] = Name("/" + new)
             else:
                 obj[key] = String(to_pdf_date(new) if is_date else new)
 
         return self._make(f"{path}:{key}", source, location, label, shown,
-                          delete, replace if is_text or is_name else None)
+                          delete, replace if is_text or is_name else None,
+                          kind="date" if is_date and is_text else "required" if is_name else "text")
 
     @staticmethod
     def _make(id_: str, source: str, location: str, name: str, value: str,
-              delete=None, replace=None, flush=None) -> Entry:
+              delete=None, replace=None, flush=None, kind: str = "text") -> Entry:
         return Entry(id_, source, location, name, value, delete is not None, replace is not None,
-                     delete, replace, flush)
+                     kind, delete, replace, flush)
 
     def _info_entries(self) -> Iterator[Entry]:
         trailer = self._pdf.trailer
@@ -386,7 +407,8 @@ class PdfDocument:
                 # Ohne Namen lässt sich ein Anhang nicht mehr öffnen, daher nur Ersetzen.
                 yield self._make(
                     f"{path}:{key}", "Anhang", location, label, str(spec[key]), None,
-                    lambda new, key=key: self._rename_attachment(spec, key, new))
+                    lambda new, key=key: self._rename_attachment(spec, key, new),
+                    kind="required")
         yield from self._dict_entries(spec, path, "Anhang", location, {"/Desc": "Beschreibung"})
         files = spec.get("/EF")
         if not isinstance(files, Dictionary):
@@ -405,8 +427,6 @@ class PdfDocument:
                      "/Mac": "Mac-Dateiinfo"})
 
     def _rename_attachment(self, spec, key: str, new: str) -> None:
-        if not new.strip():
-            raise ValueError("Der Dateiname darf nicht leer sein.")
         old = str(spec[key])
         spec[key] = String(new)
         tree = self._attachment_tree()
@@ -436,12 +456,11 @@ class PdfDocument:
                 continue
 
             def replace(new: str, name: str = name) -> None:
-                if not new.strip():
-                    raise ValueError("Der Name darf nicht leer sein.")
                 self._rename_tree_key(tree, name, new)
 
             yield self._make(f"EmbeddedFiles:{name}", "Anhang", "Dokument",
-                             "Name in der Anhangsliste", name, None, replace)
+                             "Name in der Anhangsliste", name, None, replace,
+                             kind="required")
 
     # --- Bilder -----------------------------------------------------------
 

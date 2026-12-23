@@ -2,8 +2,8 @@
 
 Zeigt alle Metadaten einer PDF-Datei an und löscht oder ersetzt jeden Eintrag einzeln.
 
-**Stand:** Der Kern ist fertig und über die Kommandozeile nutzbar. Fenster-Oberfläche,
-Ersetzungsliste sowie Windows- und Mac-Version folgen.
+**Stand:** Kern, Fenster-Oberfläche und Ersetzungsliste sind fertig. Windows- und Mac-Version
+folgen.
 
 ## Was erfasst wird
 
@@ -32,12 +32,23 @@ Schriften und Farbprofilen sowie Kommentare im JPEG-2000-Datenstrom.
 - Passwortgeschützte PDFs bleiben geschützt.
 - Digitale Signaturen werden durch jede Änderung ungültig.
 
+- Ist ein ausgewählter Eintrag nicht mit dem neuen Wert vereinbar (z. B. ein Datum), wird keiner
+  der ausgewählten geändert.
+
+## Ersetzungsliste
+
+Beim Öffnen eines PDFs merkt sich die App die gefundenen Texte (ohne Datumsangaben und
+Kennungen) und bietet sie beim Ersetzen an. Die Liste lässt sich bearbeiten, das automatische
+Aufnehmen lässt sich abschalten. Sie enthält selbst persönliche Daten und liegt unverschlüsselt
+nur auf dem eigenen Rechner, im Anwendungsdaten-Ordner des Benutzerkontos.
+
 ## Nutzung
 
 Benötigt Python 3.11 oder neuer.
 
 ```
 pip install .
+pdf-sanitizer-gui                                           # Fenster öffnen
 pdf-sanitizer datei.pdf                                     # Einträge auflisten
 pdf-sanitizer datei.pdf --loeschen Info:/Title --ersetzen Info:/Author "Neuer Name"
 pdf-sanitizer datei.pdf --alles-loeschen -o sauber.pdf

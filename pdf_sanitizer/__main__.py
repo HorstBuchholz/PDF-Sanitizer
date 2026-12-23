@@ -27,22 +27,17 @@ def main(argv: list[str] | None = None) -> int:
             if doc.is_signed:
                 print("Achtung: Die digitale Signatur wird durch die Änderung ungültig.",
                       file=sys.stderr)
-            # IDs beziehen sich auf die angezeigte Liste, also erst nachschlagen, dann ändern.
-            known = {e.id for e in doc.entries()}
-            for wanted in [*args.loeschen, *(i for i, _ in args.ersetzen)]:
-                if wanted not in known:
-                    raise ValueError(f"Eintrag nicht gefunden: {wanted}")
             for entry_id, value in args.ersetzen:
                 doc.replace(entry_id, value)
-            # Von hinten löschen, damit Positionen in Listen gültig bleiben.
-            order = [e.id for e in doc.entries()]
-            for entry_id in sorted(set(args.loeschen), key=order.index, reverse=True):
-                doc.delete(entry_id)
+            doc.delete(*args.loeschen)
             if args.alles_loeschen:
                 doc.delete_all()
             target = args.ausgabe or doc.suggested_target
             doc.save(target)
             print(f"Gespeichert: {target}")
+    except KeyError as exc:
+        print(f"Fehler: Eintrag nicht gefunden: {exc.args[0]}", file=sys.stderr)
+        return 1
     except (ValueError, OSError, pikepdf.PdfError) as exc:
         print(f"Fehler: {exc}", file=sys.stderr)
         return 1
