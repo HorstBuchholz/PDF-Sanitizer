@@ -56,7 +56,7 @@ class ReplacementList:
             return 0
         before = len(self.items)
         found = [Item(e.name, e.value) for e in entries
-                 if e.can_replace and e.kind != "date"
+                 if e.can_replace and e.kind in ("text", "required")
                  and not _DATE.match(e.value) and not _IDENTIFIER.match(e.value)]
         self.set_items([*self.items, *found])
         return len(self.items) - before

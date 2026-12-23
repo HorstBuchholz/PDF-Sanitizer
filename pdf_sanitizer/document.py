@@ -13,6 +13,9 @@ from pathlib import Path
 import pikepdf
 from pikepdf import Array, Dictionary, Name, Stream, String
 
+from .content import (
+    COMMENT, ContentError, Mark, edit_marks, encode_comment, encode_mark, find_marks,
+)
 from .fields import Field, describe_bytes
 from .images import ImageError, Jpeg2000Metadata, JpegMetadata
 from .xmp import XmpError, XmpPacket
@@ -79,10 +82,25 @@ class Entry:
     value: str
     can_delete: bool
     can_replace: bool
-    kind: str = "text"  # "text", "date" (PDF-Datum) oder "required" (darf nicht leer sein)
+    kind: str = "text"  # "text", "date" (PDF-Datum), "required" (nicht leer), "mark", "comment"
     _delete: Callable[[], None] | None = field(repr=False, default=None)
     _replace: Callable[[str], None] | None = field(repr=False, default=None)
     _flush: Callable[[], None] | None = field(repr=False, default=None)
+
+
+@dataclass
+class _ContentUnit:
+    """Zusammenhängende Zeichenbefehle: eine Seite, ein Formular, ein Muster oder eine Glyphe."""
+
+    key: tuple
+    streams: list
+    owners: list  # Seiten, deren /Contents auf diese Streams zeigt
+    location: str
+    resources: object
+    resources_key: object
+
+    def read(self) -> bytes:
+        return b"\n".join(s.read_bytes() for s in self.streams)
 
 
 class PdfDocument:
@@ -91,6 +109,7 @@ class PdfDocument:
         self._pdf = pikepdf.open(self.path, password=password)
         self._images_without_metadata: set[tuple[int, int]] = set()
         self._entries: list[Entry] | None = None
+        self._marks: dict[tuple, list[Mark] | None] = {}  # None: nicht zerlegbar
 
     def close(self) -> None:
         self._pdf.close()
@@ -146,6 +165,10 @@ class PdfDocument:
                     f"„{entry.name}“ kann nicht ersetzt, sondern nur gelöscht werden.")
             if entry.kind == "date":
                 to_pdf_date(value)
+            elif entry.kind == "mark":
+                encode_mark(value, is_point=True)
+            elif entry.kind == "comment":
+                encode_comment(value)
             elif entry.kind == "required" and not value.strip():
                 raise ValueError(f"„{entry.name}“ darf nicht leer sein.")
 
@@ -216,6 +239,7 @@ class PdfDocument:
         for obj, path, location in self._walk():
             yield from self._object_entries(obj, path, location)
         yield from self._attachment_list_entries()
+        yield from self._content_entries()
 
     def _walk(self) -> Iterator[tuple[object, str, str]]:
         """Alle erreichbaren Dictionaries und Streams, Seiten zuerst."""
@@ -498,3 +522,127 @@ class PdfDocument:
                         decode_parms=parms if isinstance(parms, Dictionary) else None)
 
         yield from self._wrap(fields, f"{path}:Bild", "Bild", location, flush)
+
+    # --- Seiteninhalt -----------------------------------------------------
+
+    def _content_units(self) -> list[_ContentUnit]:
+        units: dict[tuple, _ContentUnit] = {}
+
+        def add(streams, owner, location, holder) -> None:
+            key = tuple(s.objgen for s in streams)
+            if key in units:
+                units[key].owners.append(owner)
+                return
+            resources, resources_key = self._resources(holder)
+            units[key] = _ContentUnit(key, streams, [owner], location, resources, resources_key)
+
+        for number, page in enumerate(self._pdf.pages, 1):
+            contents = page.obj.get("/Contents")
+            streams = list(contents) if isinstance(contents, Array) else [contents]
+            streams = [s for s in streams if isinstance(s, Stream)]
+            if streams:
+                add(streams, page.obj, f"Seite {number}", page.obj)
+        for obj, _, location in self._walk():
+            if isinstance(obj, Stream) and (
+                    obj.get("/Subtype") == Name.Form or obj.get("/PatternType") == 1):
+                add([obj], None, location, obj)
+            elif obj.get("/Subtype") == Name.Type3 and isinstance(obj.get("/CharProcs"), Dictionary):
+                for glyph in sorted(obj.CharProcs.keys()):
+                    if isinstance(obj.CharProcs[glyph], Stream):
+                        add([obj.CharProcs[glyph]], None, location, obj)
+        return list(units.values())
+
+    @staticmethod
+    def _resources(holder) -> tuple[object, object]:
+        """Ressourcen samt eindeutigem Schlüssel; Seiten erben sie von ihren Eltern."""
+        for _ in range(50):
+            resources = holder.get("/Resources")
+            if isinstance(resources, Dictionary):
+                return resources, resources.objgen if resources.is_indirect else ("in", holder.objgen)
+            parent = holder.get("/Parent")
+            if not isinstance(parent, Dictionary):
+                break
+            holder = parent
+        return None, None
+
+    def _properties(self, unit: _ContentUnit):
+        found = unit.resources.get("/Properties") if unit.resources is not None else None
+        return found if isinstance(found, Dictionary) else None
+
+    def _content_entries(self) -> Iterator[Entry]:
+        tree = self._pdf.Root.get("/StructTreeRoot")
+        roles = tree.get("/RoleMap") if isinstance(tree, Dictionary) else None
+        known = set(roles.keys()) if isinstance(roles, Dictionary) else set()
+
+        units = self._content_units()
+        groups: dict[tuple[str, str], list[_ContentUnit]] = {}
+        for unit in units:
+            if unit.key not in self._marks:
+                try:
+                    self._marks[unit.key] = find_marks(unit.read(), known, self._properties(unit))
+                except (ContentError, pikepdf.PdfError):
+                    self._marks[unit.key] = None
+            marks = self._marks[unit.key]
+            if marks is None:
+                yield self._make(f"Inhalt:{unit.key}", "Seiteninhalt", unit.location,
+                                 "Inhalt nicht prüfbar", "(ungewöhnlicher oder beschädigter Aufbau)")
+                continue
+            for mark in marks:
+                groups.setdefault((mark.tag, mark.text), []).append(unit)
+
+        # Gleiche Marken kommen oft tausendfach vor und bilden deshalb einen Eintrag.
+        changes: dict[tuple[str, str], str | None] = {}
+
+        def flush() -> None:
+            self._edit_marks(units, changes)
+
+        for group, found in sorted(groups.items()):
+            tag, text = group
+            places = list(dict.fromkeys(unit.location for unit in found))
+            location = places[0] if len(places) == 1 else f"{len(places)} Seiten"
+            is_comment = tag == COMMENT
+            yield self._make(
+                f"Inhalt:{COMMENT if is_comment else ''}{text}", "Seiteninhalt",
+                f"{location}, {len(found)}×" if len(found) > 1 else location,
+                "Kommentar im Seiteninhalt" if is_comment else f"Marke {tag[1:]}", text,
+                lambda group=group: changes.__setitem__(group, None),
+                lambda new, group=group: changes.__setitem__(group, new),
+                flush, kind="comment" if is_comment else "mark")
+
+    def _edit_marks(self, units: list[_ContentUnit],
+                    changes: dict[tuple[str, str], str | None]) -> None:
+        new_content = []
+        unused: dict[object, set[str]] = {}
+        for unit in units:
+            edits = [(m, changes[m.tag, m.text]) for m in self._marks[unit.key] or []
+                     if (m.tag, m.text) in changes]
+            if edits:
+                new_content.append((unit, edit_marks(unit.read(), edits)))
+                unused.setdefault(unit.resources_key, set()).update(
+                    m.resource for m, _ in edits if m.resource)
+        # Erst schreiben, wenn alle Inhalte die Gegenprobe bestanden haben.
+        for unit, data in new_content:
+            if len(unit.streams) == 1:
+                unit.streams[0].write(data)
+            else:
+                merged = self._pdf.make_stream(data)
+                for page in unit.owners:
+                    page.Contents = merged
+            self._marks.pop(unit.key)
+        self._drop_unused_properties(unused)
+
+    def _drop_unused_properties(self, unused: dict[object, set[str]]) -> None:
+        """Entfernt ausgelagerte Daten gelöschter Marken, sofern sie niemand mehr nutzt."""
+        if not any(unused.values()):
+            return
+        units = self._content_units()
+        for key, names in unused.items():
+            sharing = [u for u in units if u.resources_key == key]
+            # Formulare ohne eigene Ressourcen greifen auf die der Seite zu.
+            orphans = [u for u in units if u.resources_key is None]
+            text = b"\n".join(u.read() for u in sharing + orphans)
+            for name in names:
+                properties = self._properties(sharing[0]) if sharing else None
+                if properties is not None and name in properties and not re.search(
+                        re.escape(name.encode()) + rb"(?![^\s()<>\[\]{}/%])", text):
+                    del properties[name]

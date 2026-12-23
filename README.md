@@ -24,11 +24,15 @@ SmartScreen-Warnung „Weitere Informationen“ und dann „Trotzdem ausführen�
 | Kommentare: Verfasser, Betreff, Datum, Kennung | ja | ja |
 | Anhänge: Beschreibung, Datum | ja | ja |
 | Anhänge: Dateiname | nein | ja |
+| Bearbeitungsmarken im Seiteninhalt (z. B. `/IceniFontSize`), Kommentare darin | ja | ja |
 | Private Programmdaten (PieceInfo) | als Block | nur Text und Datum |
 | Signaturangaben, Ebenen-Ersteller, Sprache | ja | nur Text und Datum |
 | Dateikennung (ID) | wird neu erzeugt | nein |
 
-Nicht erfasst werden Seiteninhalte, Kommentartexte, der Inhalt von Anhängen, Metadaten in
+Gleiche Marken bilden einen gemeinsamen Eintrag mit Anzahl. Standardmarken für Dokumentstruktur,
+Barrierefreiheit, Ebenen und Formularfelder bleiben unberührt und werden nicht angezeigt.
+
+Nicht erfasst werden sichtbare Texte, Kommentartexte, der Inhalt von Anhängen, Metadaten in
 Schriften und Farbprofilen sowie Kommentare im JPEG-2000-Datenstrom.
 
 ## Verhalten

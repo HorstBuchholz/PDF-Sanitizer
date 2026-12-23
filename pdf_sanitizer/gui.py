@@ -64,6 +64,9 @@ class ReplaceDialog(QDialog):
         layout.addWidget(self.combo)
         if any(e.kind == "date" for e in entries):
             layout.addWidget(QLabel("Datum zum Beispiel als 2026-01-31 oder 2026-01-31T14:30:00"))
+        elif any(e.kind == "mark" for e in entries):
+            layout.addWidget(QLabel("Bearbeitungsmarke in PDF-Schreibweise, "
+                                    "zum Beispiel /Name oder /Name <</v 0>>"))
         else:
             layout.addWidget(QLabel("Der Pfeil rechts öffnet die Liste bisher gefundener Werte."))
         layout.addWidget(_buttons(self, "Ersetzen"))
